@@ -76,6 +76,7 @@ class RankConfig:
     k: int = 1
     window: bool = None
     threshold: float = 0.3
+    n_workers: int = 4 #parallelization parameter
 
 
 @dataclass
@@ -124,7 +125,7 @@ class aloe:
             "ThermoConfig": asdict(ThermoConfig()),
         }
         self.hardware_settings = {
-            "use_gpu": kwargs.get("use_gpu", False),
+            "use_gpu": kwargs.get("use_gpu", True),
             "gpu_idx": kwargs.get("gpu_idx", 0),
             "do_batch": kwargs.get("do_batch", False),
             "memory": kwargs.get("memory", None),

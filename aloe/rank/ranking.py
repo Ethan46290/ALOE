@@ -1,8 +1,11 @@
-from typing import List
-
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List
+import os 
 import pandas as pd
 from rdkit import Chem
+from rdkit.Chem import PropertyMol
 from tqdm.auto import tqdm
+from pathos.multiprocessing import ProcessingPool  # Better for RDKit
 
 from ..model_validation import ev2kcalpermol, hartree2ev
 from ..rank.rank_utils import check_connectivity, filter_unique
@@ -138,6 +141,91 @@ class ranking(object):
                 mol.SetProp("E_rel(eV)", str(rel_energy))
                 out_mols.append(mol)
         return out_mols
+    def load_and_validate_molecules(self) -> tuple[list[Chem.Mol], list[str], list[float]]:
+        """Load molecules from SDF and validate convergence/connectivity"""
+        mols, names, energies = [], [], []
+        supplier = Chem.SDMolSupplier(self.input_path, removeHs=False)
+        
+        for mol in supplier:
+            try:
+                if (mol is not None and 
+                    mol.GetProp("Converged").lower() == "true" and 
+                    check_connectivity(mol)):
+                    # Convert to PropertyMol HERE
+                    prop_mol = PropertyMol.PropertyMol(mol)
+                    mols.append(prop_mol)
+                    names.append(prop_mol.GetProp("_Name"))
+                    energies.append(float(prop_mol.GetProp("E_tot")))
+            except Exception as e:
+                print(f"Skipping invalid molecule: {str(e)}")
+                continue
+                
+        return mols, names, energies
+
+    def _write_results(self, molecules: list[Chem.Mol]) -> None:
+        """Write molecules to output SDF with proper energy units"""
+        with Chem.SDWriter(self.out_path) as writer:
+            for mol in molecules:
+                # Convert energy units
+                mol.SetProp("E_tot", str(float(mol.GetProp("E_tot")) / hartree2ev))
+                if mol.HasProp("E_rel(eV)"):
+                    mol.SetProp(
+                        "E_rel(kcal/mol)",
+                        str(float(mol.GetProp("E_rel(eV)")) * ev2kcalpermol)
+                    )
+                    mol.ClearProp("E_rel(eV)")
+                writer.write(mol)
+
+    def process_molecule_group(self, df_group: pd.DataFrame) -> list[Chem.Mol]:
+        """Process a group of conformers for one molecule"""
+        df_group = df_group.sort_values(by=["energy"], ascending=True)
+        
+        if self.window:
+            df_group = self.top_window_df(df_group, self.window_eV)
+        
+        if self.k:
+            return self.top_k(df_group, self.k)
+        elif self.window:
+            return self.top_window(df_group, self.window_eV)
+        else:
+            raise ValueError("Either k or window must be specified")
+
+    def run_parallel(self, n_workers: int = 4) -> str:
+        """Parallel version of the ranking process"""
+        print("Parallel ranking started...", flush=True)
+        
+        # Load and validate all molecules first
+        mols, names, energies = self.load_and_validate_molecules()
+        df = pd.DataFrame({"name": names, "energy": energies, "mol": mols})
+        print(f"[PARALLEL] Running with {n_workers} workers on PID {os.getpid()}", flush=True)
+
+        # Ensure all molecules in groups are PropertyMol instances
+        groups = []
+        for name, group in df.groupby("name"):
+            group["mol"] = group["mol"].apply(PropertyMol.PropertyMol)  # Re-wrap to be safe
+            groups.append((name, group))
+        
+        # Process each group in parallel
+        with ProcessingPool(n_workers) as pool:
+            results = list(tqdm(
+                pool.imap(self._process_group_wrapper, groups),
+                total=len(groups),
+                desc="Ranking conformers"
+            ))
+        
+        # Flatten results and write output
+        final_results = [mol for sublist in results for mol in sublist]
+        print(f"[PARALLEL] Finished processing all {len(results)} groups", flush=True)
+
+        self._write_results(final_results)
+        return self.out_path
+
+    def _process_group_wrapper(self, group_tuple):
+        """Wrapper function for parallel processing"""
+        name, df_group = group_tuple
+        print(f"[PARALLEL] PID {os.getpid()} is processing group '{name}' with {len(df_group)} conformers", flush=True)
+        return self.process_molecule_group(df_group)
+
 
     def run(self) -> List[Chem.Mol]:
         """

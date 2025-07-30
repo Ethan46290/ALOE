@@ -106,7 +106,7 @@ def embed_conformers(
 
 def optimize_conformers(
     input_file: str,
-    use_gpu: Optional[bool] = False,
+    use_gpu: Optional[bool] = True,
     gpu_idx: Optional[int] = 0,
     batchsize_atoms: Optional[int] = 2048,
     optimizing_engine: Optional[str] = "AIMNET-lite",
@@ -187,6 +187,8 @@ def rank_conformers(
     k: Optional[int] = None,
     window: Optional[bool] = None,
     threshold: Optional[float] = 0.3,
+    n_workers: Optional[int] = 4,
+
 ) -> str:
     r"""
     Takes in a sdf file with conformers and ranks the conformers based on their energy into an output sdf file.
@@ -219,8 +221,12 @@ def rank_conformers(
         k=k,
         window=window,
     )
-
-    output_file = rank_engine.run()
+    # Use parallel version if n_workers > 1
+    if n_workers > 1:
+        output_file = rank_engine.run_parallel(n_workers=n_workers)
+    else:
+        output_file = rank_engine.run()
+    
     print("\033[32m" + "Finished ranking conformers.", flush=True)
     print("\033[39m")  # Reset to default color
     return output_file
