@@ -106,7 +106,7 @@ def embed_conformers(
 
 def optimize_conformers(
     input_file: str,
-    use_gpu: Optional[bool] = True,
+    use_gpu: Optional[bool] = False,
     gpu_idx: Optional[int] = 0,
     batchsize_atoms: Optional[int] = 2048,
     optimizing_engine: Optional[str] = "AIMNET-lite",
