@@ -113,6 +113,7 @@ def optimize_conformers(
     patience: Optional[int] = 1000,
     opt_steps: Optional[int] = 5000,
     convergence_threshold: Optional[float] = 0.003,
+    ignore_rdkit_errors: Optional[bool] = False,
 ) -> str:
     r"""
     Takes in a sdf file with conformers and optimizes the geometry of each conformer into an output sdf file.
@@ -131,6 +132,7 @@ def optimize_conformers(
         patience (int, optional): Maximum consecutive steps without force decrease before termination. Defaults to 1000.
         opt_steps (int, optional): Maximum optimization steps per structure. Defaults to 5000.
         convergence_threshold (float, optional): Maximum force threshold for convergence. Defaults to 0.003.
+        ignore_rdkit_errors (bool, optional): Whether to ignore RDKit errors. Defaults to False.
 
     Returns:
         output_file: path to the output sdf file containing the optimized conformers.
@@ -168,6 +170,7 @@ def optimize_conformers(
         name=optimizing_engine,
         device=device,
         config=opt_config,
+        ignore_rdkit_errors=ignore_rdkit_errors,
     )
     optimizer.run()
 
@@ -231,6 +234,7 @@ def calculate_thermo(
     gpu_idx: int = 0,
     opt_tol: float = 0.0002,
     opt_steps: int = 5000,
+    ignore_rdkit_errors: Optional[bool] = False,
 ) -> str:
     r"""
     Takes in a sdf file with conformers and calculates the thermochemical properties of each conformer into an output sdf file.
@@ -246,6 +250,7 @@ def calculate_thermo(
         mol_into_function (Callable, optional): function to convert the molecule into a format that can be used by the forcefield. Defaults to None.
         opt_tol (float, optional): Convergence_threshold for geometry optimization. Defaults to 0.0002.
         opt_steps (int, optional): Maximum optimization steps per structure. Defaults to 5000.
+        ignore_rdkit_errors (bool, optional): Whether to ignore RDKit errors. Defaults to False.
 
     Returns:
         output_file: path to the output csv file containing the calculated thermochemical properties.
@@ -270,6 +275,7 @@ def calculate_thermo(
         gpu_idx=gpu_idx,
         opt_tol=opt_tol,
         opt_steps=opt_steps,
+        ignore_rdkit_errors=ignore_rdkit_errors,
     )
     print("\033[32m" + "Finished thermo calculations.", flush=True)
     print("\033[39m")  # Reset to default color

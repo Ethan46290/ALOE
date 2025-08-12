@@ -105,6 +105,7 @@ class aloe:
         do_batch: bool, whether to batch calculations based on molecule sizes, default False.
         memory: int, RAM allocation for Auto3D in GB, default None.
         batchsize_atoms: int, Number of atoms per batch for geometry calculations, default 2048.
+        ignore_rdkit_errors: bool, whether to ignore RDKit errors, default False.
         """
         self.input_file = input_file
         self.output_dir = output_dir
@@ -123,6 +124,7 @@ class aloe:
             "memory": kwargs.get("memory", None),
             "batchsize_atoms": kwargs.get("batchsize_atoms", 2048),
         }
+        self.ignore_rdkit_errors = kwargs.get("ignore_rdkit_errors", False)
 
     def add_step(self, config):
         func = config.__class__.__name__

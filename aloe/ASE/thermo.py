@@ -288,6 +288,7 @@ def calc_thermo(
     gpu_idx: int = 0,
     opt_tol: float = 0.0002,
     opt_steps: int = 5000,
+    ignore_rdkit_errors: Optional[bool] = False,
 ):
     """
     ASE interface for calculation thermo properties using ANI2x, ANI2xt or AIMNET.
@@ -306,6 +307,8 @@ def calc_thermo(
     :type opt_tol: float, optional
     :param opt_steps: Maximum geometry optimization steps, defaults to 5000
     :type opt_steps: int, optional
+    :param ignore_rdkit_errors: Whether to ignore RDKit errors, defaults to False
+    :type ignore_rdkit_errors: bool
     """
     # Prepare output name
     if output_file is None:
@@ -339,6 +342,11 @@ def calc_thermo(
 
     out_mols, mols_failed = [], []
     for mol in tqdm(Chem.SDMolSupplier(input_file, removeHs=False)):
+        if mol is None and not ignore_rdkit_errors:
+            print(f"Warning: molecule skipped due to RDKit read error", flush=True)
+            continue
+            
+        
         coord = mol.GetConformer().GetPositions()
         species = [a.GetSymbol() for a in mol.GetAtoms()]
         charge = rdmolops.GetFormalCharge(mol)
