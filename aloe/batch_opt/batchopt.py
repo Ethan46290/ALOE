@@ -339,9 +339,9 @@ def n_steps(
         state["coord"][
             not_converged
         ] = coord  # Update coordinates for conformers that are optimized in this iteration
-        smallest_fmax0[not_converged] = (
-            smallest_fmax  # update smalles_fmax for each conformer
-        )
+        smallest_fmax0[
+            not_converged
+        ] = smallest_fmax  # update smalles_fmax for each conformer
         state["oscillating_count"][
             not_converged
         ] = oscillating_count  # update counts for continuous no reduction in fmax
@@ -501,15 +501,20 @@ class optimizing(object):
             % self.config["opt_steps"],
             flush=True,
         )
-        mols_raw = list(Chem.SDMolSupplier(self.in_f, removeHs=False)) # may contain None
+        mols_raw = list(
+            Chem.SDMolSupplier(self.in_f, removeHs=False)
+        )  # may contain None
         if not self.ignore_rdkit_errors:
             mols = [mol for mol in mols_raw if mol is not None]
             if len(mols) < len(mols_raw):
-                print(f"Warning: {len(mols_raw) - len(mols)} molecules were skipped due to RDKit read errors", flush=True)
+                print(
+                    f"Warning: {len(mols_raw) - len(mols)} molecules were skipped due to RDKit read errors",
+                    flush=True,
+                )
         else:
             mols = mols_raw
-        print(f"Total 3D conformers: {len(mols)}", flush=True)    
-            
+        print(f"Total 3D conformers: {len(mols)}", flush=True)
+
         coord, numbers, charges = mols2lists(mols, self.name)
         coord_padded = padding_coords(coord, self.coord_pad)
         numbers_padded = padding_species(numbers, self.species_pad)

@@ -18,12 +18,7 @@ except:
     pass
 from rdkit import Chem
 
-from .batch_opt.batchopt import (
-    EnForce_ANI,
-    mols2lists,
-    padding_coords,
-    padding_species,
-)
+from .batch_opt.batchopt import EnForce_ANI, mols2lists, padding_coords, padding_species
 from .model_validation import hartree2ev
 
 torch.backends.cuda.matmul.allow_tf32 = False

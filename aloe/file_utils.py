@@ -1,3 +1,4 @@
+import csv
 import math
 import os
 import sys
@@ -353,7 +354,7 @@ def save_chunks(input_file, t, do_batch, batch_info):
 
     print("Dividing input file into chunks...", flush=True)
 
-    # Creates an intermediate file.
+    # Create an intermediate folder.
     basename = os.path.basename(input_file).split(".")[0].strip()
     input_format = input_file.split(".")[-1].strip()
     int_dir = os.path.join(os.path.dirname(input_file), basename + "_intermediates")
@@ -426,8 +427,10 @@ def save_chunks(input_file, t, do_batch, batch_info):
                 chunked_files.append(new_name)  # total files
                 with open(new_name, "a") as f:
                     f.write("Name,SMILES\n")
+                with open(new_name, "a", newline="") as f:
+                    writer = csv.writer(f)
                     for idx in range(data_size):
-                        f.write(f"{names[idx]},{smiles[idx]}\n")
+                        writer.writerow([names[idx], smiles[idx]])
                 continue
 
             num_chunks = math.ceil(total_atoms / 2**20)
@@ -459,9 +462,10 @@ def save_chunks(input_file, t, do_batch, batch_info):
                     mols_in_current_chunk = 0
                     current_chunk += 1
 
-                with open(chunks_of_same_size[current_chunk], "a") as f:
+                with open(chunks_of_same_size[current_chunk], "a", newline="") as f:
                     for idx in index_list:
-                        f.write(f"{names[idx]},{smiles[idx]}\n")
+                        writer = csv.writer(f)
+                        writer.writerow([names[idx], smiles[idx]])
                         mols_in_current_chunk += 1
 
             print(
