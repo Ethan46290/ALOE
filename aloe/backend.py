@@ -78,7 +78,7 @@ def embed_conformers(
 
     check_input(input_file, input_file_type)
     output_file = make_output_name(input_file, "embedded", output_file_type)
-    print("\033[33m" + "Embeding conformers...", flush=True)
+    print("\033[33m" + "Embedding conformers...", flush=True)
     print("\033[39m")  # Reset to default color
 
     # Writing to output path

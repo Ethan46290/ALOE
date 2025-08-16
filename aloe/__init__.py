@@ -2,7 +2,6 @@ import warnings
 
 from pkg_resources import DistributionNotFound, get_distribution
 
-
 try:
     __version__ = get_distribution(__name__).version
 except DistributionNotFound:
@@ -21,15 +20,15 @@ with warnings.catch_warnings():
     except:
         warnings.warn("ANI2xt model is not available")
 
+from .bdfe_calculation.bdfe_calc import get_BDFE, get_G
 from .frontend import (
-    aloe,
     ConformerConfig,
     OptConfig,
     RankConfig,
     StereoIsoConfig,
     ThermoConfig,
+    aloe,
 )
-from .bdfe_calculation.bdfe_calc import get_G, get_BDFE
 
 __all__ = [
     "aloe",

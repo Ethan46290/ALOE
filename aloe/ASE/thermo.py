@@ -345,8 +345,7 @@ def calc_thermo(
         if mol is None and not ignore_rdkit_errors:
             print(f"Warning: molecule skipped due to RDKit read error", flush=True)
             continue
-            
-        
+
         coord = mol.GetConformer().GetPositions()
         species = [a.GetSymbol() for a in mol.GetAtoms()]
         charge = rdmolops.GetFormalCharge(mol)

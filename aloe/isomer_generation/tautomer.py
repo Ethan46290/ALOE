@@ -72,4 +72,3 @@ def select_tautomers(
     print("Done.", flush=True)
     print("The stable tautomers are stored in: %s" % output_path, flush=True)
     return output_path
-
