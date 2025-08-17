@@ -43,7 +43,7 @@ def smiles_from_file(input_file) -> List[str]:
         suppl = Chem.SDMolSupplier(input_file, removeHs=False)
         smiles = [Chem.MolToSmiles(mol) for mol in filter(None, suppl)]
     elif input_file.endswith(".csv"):
-        df = pd.read_csv(input_file, header=0, dtype={df.columns[1]: str})
+        df = pd.read_csv(input_file, header=0, dtype=str)
         smiles = df.iloc[:, 1].tolist()
 
     return smiles
@@ -140,7 +140,7 @@ def check_csv_format(input_file):
         True if the input file is valid, will not return otherwise
     """
 
-    df = pd.read_csv(input_file, header=0, dtype={df.columns[1]: str})
+    df = pd.read_csv(input_file, header=0, dtype=str)
 
     if df.shape[1] != 2:
         sys.exit("The input file should have two columns.")
