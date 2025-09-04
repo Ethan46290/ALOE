@@ -38,12 +38,10 @@ class StereoIsoConfig:
 class ConformerConfig:
     r"""
     max_conformers: int, maximum number of conformers to generate, default None
-    mpi_np: int, number of CPU cores for isomer generation, default 4
     threshold: float RMSD threshold for considering conformers as duplications, default 0.3
     """
 
     max_conformers: int = None
-    mpi_np: int = 4
     threshold: float = 0.3
 
 
@@ -58,6 +56,7 @@ class OptConfig:
     """
 
     optimizing_engine: str = "AIMNET-lite"
+    #check engine !!!
     patience: int = 1000
     opt_steps: int = 5000
     convergence_threshold: float = 0.003
@@ -76,7 +75,6 @@ class RankConfig:
     k: int = 1
     window: bool = None
     threshold: float = 0.3
-    n_workers: int = 4 #parallelization parameter
 
 
 @dataclass
@@ -130,6 +128,7 @@ class aloe:
             "do_batch": kwargs.get("do_batch", False),
             "memory": kwargs.get("memory", None),
             "batchsize_atoms": kwargs.get("batchsize_atoms", 2048),
+            "cpu_workers": kwargs.get("cpu_workers", 4),   # <— unified CPU knob
         }
         self.ignore_rdkit_errors = kwargs.get("ignore_rdkit_errors", False)
 
@@ -205,6 +204,7 @@ class aloe:
             selected_functions=self.selected_functions,
             user_parameters=self.user_parameters,
             gpu_indicies=self.gpu_indices,
+            hardware_settings=self.hardware_settings,
         )
 
         if (
@@ -349,6 +349,7 @@ def run_auto3D_pipeline(
     selected_functions: List[str],
     user_parameters: dict,
     gpu_indicies: List[int],
+    hardware_settings: dict,
 ):
     r"""
     Prepares the Auto3D pipeline on the given chunks of data.
@@ -362,10 +363,13 @@ def run_auto3D_pipeline(
     """
     multiprocessing.set_start_method("spawn", force=True)
 
-    pipeline = [
-        functools.partial(FUNCTIONS[func], **user_parameters[func])
-        for func in selected_functions
-    ]
+    pipeline = []
+    for func in selected_functions:
+        kwargs = dict(user_parameters[func])
+        # Inject hardware_settings for the CPU-parallel steps
+        if func in ("ConformerConfig", "RankConfig"):
+            kwargs["hardware_settings"] = hardware_settings
+        pipeline.append(functools.partial(FUNCTIONS[func], **kwargs))
 
     jobs = [(chunk, pipeline) for chunk in chunks]
 

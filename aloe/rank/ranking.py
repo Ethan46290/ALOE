@@ -55,6 +55,14 @@ class ranking(object):
         if window is not None:
             assert window >= 0
             self.window_eV = window / ev2kcalpermol  # convert energy window into eV
+    
+    def run_wrapper(self, cpu_workers: int = 1) -> str:
+        """
+        Unified entry: if cpu_workers > 1 and run_parallel exists, use it; else run().
+        """
+        if cpu_workers and cpu_workers > 1 and hasattr(self, "run_parallel"):
+            return self.run_parallel(n_workers=cpu_workers)
+        return self.run()
 
     @staticmethod
     def add_relative_e(list0):

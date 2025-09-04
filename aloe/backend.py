@@ -1,6 +1,6 @@
 import sys
 import time
-from typing import Callable, Optional
+from typing import Callable, Optional, Dict, Any
 
 from rdkit import Chem
 from rdkit.Chem import AllChem
@@ -14,6 +14,13 @@ from .model_validation import check_device, check_model
 from .rank.ranking import ranking
 
 max_conformers_per_GB_memory = 8192
+CPU_WORKERS_DEFAULT = 4
+
+def _resolve_hardware_settings(hs: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    hs = dict(hs or {})
+    hs.setdefault("cpu_workers", CPU_WORKERS_DEFAULT)
+    return hs
+
 
 
 def generate_stereoisomers(
@@ -57,17 +64,16 @@ def generate_stereoisomers(
 def embed_conformers(
     input_file: str,
     max_conformers: Optional[int] = None,
-    mpi_np: Optional[int] = 4,
     threshold: Optional[float] = 0.3,
+    hardware_settings: Optional[Dict[str, Any]] = None,
 ) -> str:
     r"""
     Takes in a csv file with SMILES strings and embeds conformers for each molecule in an output sdf file.
     Args:
         input_file (str): path to the input csv file containing the SMILES strings.
         max_conformers (int, optional): maximum number of conformers to generate for each SMILES.
-        mpi_np (int, optional): Number of CPU cores for isomer generation. Defaults to 4.
         threshold (float, optional): RMSD threshold for considering conformers as duplicates. Defaults to 0.3
-
+        hardware_settings (dict, optional): Shared hardware configuration.
 
     Returns:
         output_file: path to the output sdf file containing the embedded conformers.
@@ -80,12 +86,13 @@ def embed_conformers(
     output_file = make_output_name(input_file, "embedded", output_file_type)
     print("\033[33m" + "Embedding conformers...", flush=True)
     print("\033[39m")  # Reset to default color
-
+    hs = _resolve_hardware_settings(hardware_settings)
     # Writing to output path
     with Chem.SDWriter(output_file) as writer:
         names, smiles = read_csv(input_file)
         for name, smile in zip(names, smiles):
-            mol = embedding.embed_conformer(smile, max_conformers, mpi_np, threshold)
+            # pass unified cpu_workers to embedding
+            mol = embedding.embed_conformer(smile, max_conformers, hs["cpu_workers"], threshold)
             for i in range(mol.GetNumConformers()):
                 positions = mol.GetConformer(i).GetPositions()
                 # atoms clash if min distance is smaller than 0.9 Angstrom
@@ -187,7 +194,7 @@ def rank_conformers(
     k: Optional[int] = None,
     window: Optional[bool] = None,
     threshold: Optional[float] = 0.3,
-    n_workers: Optional[int] = 4,
+    hardware_settings: Optional[Dict[str, Any]] = None,
 
 ) -> str:
     r"""
@@ -197,6 +204,7 @@ def rank_conformers(
         k (int, optional): Number of conformers for each molecule. Defaults to None.
         window (bool, optional): Whether to output structures with energies within x kcal/mol from the lowest energy conformer. Defaults to None.
         threshold (float, optional): RMSD threshold for considering conformers as duplicates. Defaults to 0.3.
+        hardware_settings (dict, optional): Shared hardware configuration.
 
     Returns:
         output_file: path to the output sdf file containing the ranked conformers.
@@ -214,6 +222,8 @@ def rank_conformers(
     # Output path
     output_file = make_output_name(input_file, "ranked", io_file_type)
 
+    hs = _resolve_hardware_settings(hardware_settings)
+
     rank_engine = ranking(
         input_path=input_file,
         out_path=output_file,
@@ -221,11 +231,12 @@ def rank_conformers(
         k=k,
         window=window,
     )
-    # Use parallel version if n_workers > 1
-    if n_workers > 1:
-        output_file = rank_engine.run_parallel(n_workers=n_workers)
+    # unified dispatch via cpu_workers (no n_workers anymore)
+    if hasattr(rank_engine, "run_wrapper"):
+        output_file = rank_engine.run_wrapper(hs["cpu_workers"])
     else:
-        output_file = rank_engine.run()
+        # if run_wrapper not present on an older branch, prefer parallel only when cpu_workers > 1
+        output_file = rank_engine.run_parallel(n_workers=hs["cpu_workers"]) if hs["cpu_workers"] > 1 else rank_engine.run()
     
     print("\033[32m" + "Finished ranking conformers.", flush=True)
     print("\033[39m")  # Reset to default color
