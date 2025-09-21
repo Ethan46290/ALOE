@@ -95,11 +95,12 @@ class ThermoConfig:
 
 
 class aloe:
-    def __init__(self, input_file, output_dir=None, **kwargs):
+    def __init__(self, input_file, output_dir=None, intermediate_dir = None, **kwargs):
         r"""
         Arguments:
         input_file: str, path to the input file (.csv if starting with isomer generation or embedding, .sdf otherwise).
         output_file: str, path to the output file, default None
+        intermediate_dir: str, path to the directory holding intermediate directories, if None, will be saved in the same directory as input_file. Useful for multiple runs.
         use_gpu: bool, whether to use GPU for calculations, default False.
         gpu_idx: int or List[int], Only applies when use_gpu=True. GPU index to use for calculations, default 0.
         do_batch: bool, whether to batch calculations based on molecule sizes, default False.
@@ -107,8 +108,9 @@ class aloe:
         batchsize_atoms: int, Number of atoms per batch for geometry calculations, default 2048.
         ignore_rdkit_errors: bool, whether to ignore RDKit errors, default False.
         """
-        self.input_file = input_file
+        self.input_file = os.path.abspath(input_file)
         self.output_dir = output_dir
+        self.intermediate_dir = intermediate_dir if intermediate_dir else os.path.dirname(self.input_file)
         self.selected_functions = []
         self.user_parameters = {
             "StereoIsoConfig": asdict(StereoIsoConfig()),
@@ -161,7 +163,7 @@ class aloe:
         ]
 
         chunks = save_chunks(
-            self.input_file, t, self.hardware_settings["do_batch"], batch_info
+            self.input_file, self.intermediate_dir, t, self.hardware_settings["do_batch"], batch_info
         )
 
         # Consolidate into one list

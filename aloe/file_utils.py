@@ -347,7 +347,7 @@ def batch_files(input_file, int_dir, basename, input_format, batch_info):
     return batched_files, updated_batch_info
 
 
-def save_chunks(input_file, t, do_batch, batch_info):
+def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
     r"""
     Given an input file, divide the file into chunks based on the available memory and the number of jobs.
     """
@@ -357,7 +357,7 @@ def save_chunks(input_file, t, do_batch, batch_info):
     # Create an intermediate folder.
     basename = os.path.basename(input_file).split(".")[0].strip()
     input_format = input_file.split(".")[-1].strip()
-    int_dir = os.path.join(os.path.dirname(input_file), basename + "_intermediates")
+    int_dir = os.path.join(intermediate_dir, basename + "_intermediates")
 
     # Handle case where directory already exists
     if os.path.exists(int_dir):
