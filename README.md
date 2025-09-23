@@ -16,15 +16,16 @@ ALOE's front-end grants full control over individual operations. Please see belo
 ```python3
 import aloe
 
-engine = aloe.aloe(input_file = "test.csv")
-engine.add_step(aloe.StereoIsoConfig()) # Generate stereoisomers
-engine.add_step(aloe.ConformerConfig()) # Embed conformers
-engine.add_step(aloe.OptConfig()) # Optimize conformers, add argument use_gpu=True to use GPU
-engine.add_step(aloe.RankConfig(k=3)) # Rank optimized conformers, pick the best 3
-engine.add_step(aloe.ThermoConfig()) # Thermochemistry calculations via ASE
-output_file = engine.run() # Concurrent execution
+if __name__ == "__main__":
+    engine = aloe.aloe(input_file = "test.csv")
+    engine.add_step(aloe.StereoIsoConfig()) # Generate stereoisomers
+    engine.add_step(aloe.ConformerConfig()) # Embed conformers
+    engine.add_step(aloe.OptConfig()) # Optimize conformers, add argument use_gpu=True to use GPU
+    engine.add_step(aloe.RankConfig(k=3)) # Rank optimized conformers, pick the best 3
+    engine.add_step(aloe.ThermoConfig()) # Thermochemistry calculations via ASE
+    output_file = engine.run() # Concurrent execution
 
-print(output_file)
+    print(output_file)
 ```
 
 ## Installation

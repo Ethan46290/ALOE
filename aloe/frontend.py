@@ -95,7 +95,7 @@ class ThermoConfig:
 
 
 class aloe:
-    def __init__(self, input_file, output_dir=None, intermediate_dir = None, **kwargs):
+    def __init__(self, input_file, output_dir=None, intermediate_dir=None, **kwargs):
         r"""
         Arguments:
         input_file: str, path to the input file (.csv if starting with isomer generation or embedding, .sdf otherwise).
@@ -104,13 +104,17 @@ class aloe:
         use_gpu: bool, whether to use GPU for calculations, default False.
         gpu_idx: int or List[int], Only applies when use_gpu=True. GPU index to use for calculations, default 0.
         do_batch: bool, whether to batch calculations based on molecule sizes, default False.
-        memory: int, RAM allocation for Auto3D in GB, default None.
+        memory: int, RAM allocation for ALOE in GB, default None.
         batchsize_atoms: int, Number of atoms per batch for geometry calculations, default 2048.
         ignore_rdkit_errors: bool, whether to ignore RDKit errors, default False.
         """
         self.input_file = os.path.abspath(input_file)
         self.output_dir = output_dir
-        self.intermediate_dir = intermediate_dir if intermediate_dir else os.path.dirname(self.input_file)
+        self.intermediate_dir = (
+            os.path.abspath(intermediate_dir)
+            if intermediate_dir
+            else os.path.dirname(self.input_file)
+        )
         self.selected_functions = []
         self.user_parameters = {
             "StereoIsoConfig": asdict(StereoIsoConfig()),
@@ -135,7 +139,8 @@ class aloe:
 
     def prepwork(self):
         r"""
-        Prepares the aloe pipeline for execution. This function can be used to ensure that all necessary parameters are set before running the pipeline.
+        Prepares the aloe pipeline for execution. 
+        This function can be used to ensure that all necessary parameters are set before running the pipeline.
         Returns:
             None
         """
@@ -149,9 +154,10 @@ class aloe:
         # batch info contains a dictionary of key (num_atoms): value (dictionary of key (molecule type): value (number of molecules))
         batch_info = batch_calculations(self.input_file)
 
-        t, self.hardware_settings["batchsize_atoms"] = update_hardware_settings(
-            self.hardware_settings
-        )
+        (
+            configured_memory_gb,
+            self.hardware_settings["batchsize_atoms"],
+        ) = update_hardware_settings(self.hardware_settings)
 
         # Assign hardware settings to respective functions
         self.user_parameters["OptConfig"]["use_gpu"] = self.hardware_settings["use_gpu"]
@@ -163,7 +169,11 @@ class aloe:
         ]
 
         chunks = save_chunks(
-            self.input_file, self.intermediate_dir, t, self.hardware_settings["do_batch"], batch_info
+            self.input_file,
+            self.intermediate_dir,
+            configured_memory_gb,
+            self.hardware_settings["do_batch"],
+            batch_info,
         )
 
         # Consolidate into one list
@@ -187,7 +197,6 @@ class aloe:
             str, path to the output file.
 
         """
-
         chunks = self.prepwork()
 
         output_files = run_auto3D_pipeline(
@@ -207,6 +216,8 @@ class aloe:
 
         if self.output_dir is None:
             self.output_dir = os.path.dirname(self.input_file)
+        else:
+            self.output_dir = os.path.abspath(self.output_dir)
 
         return combine_files(
             output_files, self.input_file, self.output_dir, output_suffix
@@ -249,6 +260,15 @@ FUNCTIONS = {
 
 # === Pipeline ===
 def run_pipeline(input_file, pipeline, gpu_index):
+    """
+    Executes a sequence of functions (pipeline) on the input file using the specified GPU index.
+    Args:
+        input_file: str, path to the input file.
+        pipeline: list of functions to execute sequentially.
+        gpu_index: int, GPU index to use for processing.
+    Returns:
+        str, path to the final output file after processing through the pipeline.
+    """
     current_file = input_file
     for step in pipeline:
         if step is not None:
@@ -265,6 +285,16 @@ def run_pipeline(input_file, pipeline, gpu_index):
 
 # === GPU Worker ===
 def gpu_worker(gpu_id, input_file, pipeline, result_queue):
+    """
+    Corresponds to a single GPU/CPU worker process.
+    Args:
+        gpu_id: int, GPU index to use for processing.
+        input_file: str, path to the input file.
+        pipeline: list of functions to execute sequentially.
+        result_queue: multiprocessing.Queue, queue to store the output file path.
+    Returns:
+        None, puts the output file path into the result_queue.
+    """
     if not gpu_id == -1:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
     final_output = run_pipeline(input_file, pipeline, gpu_id)
@@ -273,6 +303,14 @@ def gpu_worker(gpu_id, input_file, pipeline, result_queue):
 
 # === Job Manager ===
 def gpu_job_manager(jobs, available_gpus):
+    """
+    Distributes jobs across available GPUs and manages their execution.
+    Args:
+        jobs: list of tuples, each containing (input_file, pipeline).
+        available_gpus: list of int, indices of available GPUs.
+    Returns:
+        list of str, paths to output files.
+    """
     result_queue = multiprocessing.Queue()
     gpu_pool = Queue()
     for gpu in available_gpus:
@@ -286,10 +324,10 @@ def gpu_job_manager(jobs, available_gpus):
         # Dispatch job if there's a free GPU and jobs remain
         if job_idx < len(jobs) and not gpu_pool.empty():
             gpu_id = gpu_pool.get()
-            input_file, enabled_steps = jobs[job_idx]
+            input_file, pipeline = jobs[job_idx]
             p = multiprocessing.Process(
                 target=gpu_worker,
-                args=(gpu_id, input_file, enabled_steps, result_queue),
+                args=(gpu_id, input_file, pipeline, result_queue),
             )
             p.start()
             job_idx += 1
@@ -312,12 +350,12 @@ def run_auto3D_pipeline(
     gpu_indicies: List[int],
 ):
     r"""
-    Runs the Auto3D pipeline on the given chunks of data.
+    Prepares the Auto3D pipeline on the given chunks of data.
     Args:
         chunks: list of str, paths to input files.
         selected_functions: list of str, names of functions to run.
         user_parameters: dict, user-defined parameters for the functions.
-        hardware_settings: int or list of int, GPU index or indices to use for processing.
+        gpu_indicies: list of int, GPU index or indices to use for processing.
     Returns:
         list of str, paths to output files.
     """

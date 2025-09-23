@@ -175,16 +175,15 @@ def check_csv_format(input_file):
 
 def update_hardware_settings(hardware_settings: dict):
     """Helper function to divide jobs based on available memory and update GPU settings."""
-    # Allow 42 SMILES strings per GB memory by default for generate_and_optimize_conformers
 
     memory = hardware_settings["memory"]
     use_gpu = hardware_settings["use_gpu"]
     gpu_idx = hardware_settings["gpu_idx"]
     batchsize_atoms = hardware_settings["batchsize_atoms"]
 
-    t = 1
+    configured_memory_gb = 1
     if memory is not None:
-        t = int(memory)
+        configured_memory_gb = int(memory)
     else:
         if use_gpu:
             if isinstance(gpu_idx, int):
@@ -192,18 +191,18 @@ def update_hardware_settings(hardware_settings: dict):
             else:
                 first_gpu_idx = gpu_idx[0]
             if torch.cuda.is_available():
-                t = int(
+                configured_memory_gb = int(
                     math.ceil(
                         torch.cuda.get_device_properties(first_gpu_idx).total_memory
                         / (1024**3)
                     )
                 )
         else:
-            t = int(psutil.virtual_memory().total / (1024**3))
+            configured_memory_gb = int(psutil.virtual_memory().total / (1024**3))
 
     # batchsize_atoms based on GPU memory
-    batchsize_atoms = batchsize_atoms * t
-    return t, batchsize_atoms
+    batchsize_atoms = batchsize_atoms * configured_memory_gb
+    return configured_memory_gb, batchsize_atoms
 
 
 def SDF2chunks(sdf: str) -> List[List[str]]:
@@ -225,7 +224,14 @@ def SDF2chunks(sdf: str) -> List[List[str]]:
 
 
 def batch_calculations(input_file):
-    """Given a file path and file type, returns the indexes of the molecules in the file, ordered by size and groupped by name."""
+    """
+    Returns the indicies of molecules first sorted by number of atoms (ascending), then by number of molecules of the same name (descending).
+    Args:
+        input_file: The path to the input file.
+    Returns:
+        A dictionary where the keys are the number of atoms in the molecules,
+        and the values are dictionaries with molecule names as keys and lists of indexes as values.
+    """
 
     print("Beginning calculations for file processing...", flush=True)
 
@@ -266,7 +272,7 @@ def batch_calculations(input_file):
 
     print("Sorting calculated file information...", flush=True)
     for num_atoms, identifiers in molecule_dict.items():
-        # sorted by the number of molecules of the same name (descending)
+        # sorts by the number of molecules of the same name (descending)
         sorted_identifiers = {
             identifier: indices
             for identifier, indices in sorted(
@@ -276,10 +282,23 @@ def batch_calculations(input_file):
 
         molecule_dict[num_atoms] = sorted_identifiers
 
+    # sorts by the number of atoms (ascending)
     return {key: molecule_dict[key] for key in sorted(molecule_dict)}
 
 
 def batch_files(input_file, int_dir, basename, input_format, batch_info):
+    """
+    Batches input_file into smaller files based on the number of atoms in each molecule.
+    Args:
+        input_file: The path to the input file.
+        int_dir: The path to the intermediate directory.
+        basename: The base name of the input file.
+        input_format: The format of the input file (e.g., "sdf", "csv").
+        batch_info: The output of batch_calculations function.
+    Returns:
+        A list of tuples, where each tuple contains the path to a batched file and the total number of atoms in that file.
+        Updated batch_info with new indices for each batched file.
+    """
 
     print("Batching files...", flush=True)
 
@@ -347,9 +366,20 @@ def batch_files(input_file, int_dir, basename, input_format, batch_info):
     return batched_files, updated_batch_info
 
 
-def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
+def save_chunks(
+    input_file, intermediate_dir, configured_memory_gb, do_batch, batch_info
+):
     r"""
     Given an input file, divide the file into chunks based on the available memory and the number of jobs.
+    If do_batch is True, batch the input file based on number of atoms first and then divide each batch into chunks.
+    Args:
+        input_file: The path to the input file.
+        intermediate_dir: The path to the intermediate directory.
+        configured_memory_gb: The amount of memory (in GB) available for the job.
+        do_batch: Whether to batch the input file based on number of atoms.
+        batch_info: The output of batch_calculations function.
+    Returns:
+        A list of paths to the chunked files.
     """
 
     print("Dividing input file into chunks...", flush=True)
@@ -395,6 +425,7 @@ def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
         )
         files_to_chunk = [(input_file, total_atoms)]
 
+        # Consolidate batch_info into a dictionary which does not account for num_atoms per molecule
         batch_info_dict = {}
         for identifiers in batch_info.values():
             for key, value in identifiers.items():
@@ -433,6 +464,7 @@ def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
                         writer.writerow([names[idx], smiles[idx]])
                 continue
 
+            # So that we may evenly divide the file into chunks
             num_chunks = math.ceil(total_atoms / 2**20)
             mols_per_chunk = math.ceil(data_size / num_chunks)
 
@@ -450,6 +482,7 @@ def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
             current_chunk = 0
             mols_in_current_chunk = 0
 
+            # Greedily fill each chunk
             for index_list in names_dict.values():
                 if (
                     len(index_list) + mols_in_current_chunk > mols_per_chunk
@@ -535,7 +568,7 @@ def save_chunks(input_file, intermediate_dir, t, do_batch, batch_info):
             )
 
     print(
-        f"The available memory is {t} GB. The task will be divided into {len(chunked_files)} job(s).",
+        f"The available memory is {configured_memory_gb} GB. The task will be divided into {len(chunked_files)} job(s).",
         flush=True,
     )
 
