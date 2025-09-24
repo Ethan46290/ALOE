@@ -10,7 +10,7 @@ from rdkit.Chem.EnumerateStereoisomers import (
 )
 from rdkit.Chem.MolStandardize import rdMolStandardize
 
-from aloe.file_utils import read_csv_dict
+from ..file_utils import read_csv_dict
 
 
 class rd_enumerate_isomer(object):
@@ -112,61 +112,54 @@ class rd_enumerate_isomer(object):
         return self.enumerated_csv
 
 
-class rd_enumerate_EZ_isomer(object):
-    def __init__(
-        self,
-        csv: str,
-        enumerated_csv: str,
-    ):
-        """
-        csv: the path to the csv file
-        enumerated_sdf: the path to the output csv file
-        enumerate_tauts: whether to enumerate tautomers
-        onlyUnassigned: whether to enumerate only unassigned stereocenters
-        unique: whether to enumerate only unique stereoisomers
-        """
-        self.csv = csv
-        self.enumerated_csv = enumerated_csv
-        self.pattern = Chem.MolFromSmiles("N=C1C=CC=CC1=N")
+diimine_pattern = Chem.MolFromSmarts("N=C-C=N")
 
-    def EZ_helper(self, mol, bond_idx):
-        """
-        Assigns E/Z stereochemistry to the molecule.
-        """
 
-        # Create a copy to get stereo atoms for double bonds
-        mol_copy = mol.__copy__()
-        for id in bond_idx:
-            bond = mol_copy.GetBondWithIdx(id)
-            if bond.GetBondType() == Chem.rdchem.BondType.DOUBLE:
-                bond.SetStereo(Chem.rdchem.BondStereo.STEREOANY)
+def EZ_helper(mol, bond_idx):
+    """
+    Assigns E/Z stereochemistry to the molecule.
+    """
 
-        # https://github.com/rdkit/rdkit/blob/master/rdkit/Chem/EnumerateStereoisomers.py
-        sinfo = Chem.FindPotentialStereo(mol_copy)
-        for si in sinfo:
-            if si.type == Chem.StereoType.Bond_Double and si.centeredOn in bond_idx:
-                bond = mol_copy.GetBondWithIdx(si.centeredOn)
-                if not bond.GetStereoAtoms():
-                    if (
-                        si.controllingAtoms[0] == Chem.StereoInfo.NOATOM
-                        or si.controllingAtoms[2] == Chem.StereoInfo.NOATOM
-                    ):
-                        continue
-                    original_bond = mol.GetBondBetweenAtoms(
-                        bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-                    )
-                    original_bond.SetStereoAtoms(
-                        si.controllingAtoms[0], si.controllingAtoms[2]
-                    )
-        return mol
+    # Create a copy to get stereo atoms for double bonds
+    mol_copy = mol.__copy__()
+    for id in bond_idx:
+        bond = mol_copy.GetBondWithIdx(id)
+        if bond.GetBondType() == Chem.rdchem.BondType.DOUBLE:
+            bond.SetStereo(Chem.rdchem.BondStereo.STEREOANY)
 
-    def enumerate_EZ_diimine(self, smi):
-        """
-        (E, E), (E, Z), (Z,E), (Z, Z)
-        """
+    # https://github.com/rdkit/rdkit/blob/master/rdkit/Chem/EnumerateStereoisomers.py
+    sinfo = Chem.FindPotentialStereo(mol_copy)
+    for si in sinfo:
+        if si.type == Chem.StereoType.Bond_Double and si.centeredOn in bond_idx:
+            bond = mol_copy.GetBondWithIdx(si.centeredOn)
+            if not bond.GetStereoAtoms():
+                if (
+                    si.controllingAtoms[0] == Chem.StereoInfo.NOATOM
+                    or si.controllingAtoms[2] == Chem.StereoInfo.NOATOM
+                ):
+                    continue
+                original_bond = mol.GetBondBetweenAtoms(
+                    bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+                )
+                original_bond.SetStereoAtoms(
+                    si.controllingAtoms[0], si.controllingAtoms[2]
+                )
+    return mol
 
-        mol = Chem.MolFromSmiles(smi)
-        match = mol.GetSubstructMatches(self.pattern)[0]
+
+def enumerate_EZ_diimine(mol: Mol) -> list[tuple[str, str]]:
+    """
+    (E, E), (E, Z), (Z,E), (Z, Z)
+
+    Returns:
+        list[tuple[str, str]]: A list of tuples of the form (code, SMILES).
+    """
+
+    try:
+        assert (
+            len(mol.GetSubstructMatches(diimine_pattern)) == 1
+        ), "More than one diimine found in the molecule"
+        match = mol.GetSubstructMatches(diimine_pattern)[0]
         N1, C1 = match[0], match[1]
         N2, C2 = match[-1], match[-2]
         bond1_id = mol.GetBondBetweenAtoms(N1, C1).GetIdx()
@@ -178,45 +171,31 @@ class rd_enumerate_EZ_isomer(object):
         mol_copy = mol.__copy__()
         mol_copy.GetBondWithIdx(bond1_id).SetStereo(Chem.rdchem.BondStereo.STEREOE)
         mol_copy.GetBondWithIdx(bond2_id).SetStereo(Chem.rdchem.BondStereo.STEREOE)
-        mol_copy = self.EZ_helper(mol_copy, [bond1_id, bond2_id])
-        list_of_smiles.append(("EE", Chem.MolToSmiles(mol_copy)))
+        mol_copy = EZ_helper(mol_copy, [bond1_id, bond2_id])
+        list_of_smiles.append(("EE", Chem.CanonSmiles(Chem.MolToSmiles(mol_copy))))
 
         # (E, Z)
         mol_copy = mol.__copy__()
         mol_copy.GetBondWithIdx(bond1_id).SetStereo(Chem.rdchem.BondStereo.STEREOE)
         mol_copy.GetBondWithIdx(bond2_id).SetStereo(Chem.rdchem.BondStereo.STEREOZ)
-        mol_copy = self.EZ_helper(mol_copy, [bond1_id, bond2_id])
-        list_of_smiles.append(("EZ", Chem.MolToSmiles(mol_copy)))
+        mol_copy = EZ_helper(mol_copy, [bond1_id, bond2_id])
+        list_of_smiles.append(("EZ", Chem.CanonSmiles(Chem.MolToSmiles(mol_copy))))
 
         # (Z, E)
         mol_copy = mol.__copy__()
         mol_copy.GetBondWithIdx(bond1_id).SetStereo(Chem.rdchem.BondStereo.STEREOZ)
         mol_copy.GetBondWithIdx(bond2_id).SetStereo(Chem.rdchem.BondStereo.STEREOE)
-        mol_copy = self.EZ_helper(mol_copy, [bond1_id, bond2_id])
-        list_of_smiles.append(("ZE", Chem.MolToSmiles(mol_copy)))
+        mol_copy = EZ_helper(mol_copy, [bond1_id, bond2_id])
+        list_of_smiles.append(("ZE", Chem.CanonSmiles(Chem.MolToSmiles(mol_copy))))
 
         # (Z, Z)
         mol_copy = mol.__copy__()
         mol_copy.GetBondWithIdx(bond1_id).SetStereo(Chem.rdchem.BondStereo.STEREOZ)
         mol_copy.GetBondWithIdx(bond2_id).SetStereo(Chem.rdchem.BondStereo.STEREOZ)
-        mol_copy = self.EZ_helper(mol_copy, [bond1_id, bond2_id])
-        list_of_smiles.append(("ZZ", Chem.MolToSmiles(mol_copy)))
+        mol_copy = EZ_helper(mol_copy, [bond1_id, bond2_id])
+        list_of_smiles.append(("ZZ", Chem.CanonSmiles(Chem.MolToSmiles(mol_copy))))
 
         return list_of_smiles
 
-    def run(self):
-        data = read_csv_dict(self.csv)
-
-        if self.enumerate_tauts:
-            data = self.taut()
-
-        with open(self.enumerated_csv, "w", newline="") as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["Name", "SMILES"])
-            for key, val in data.items():
-                isomers = self.enumerate_EZ_diimine(val)
-
-                for code, smi in isomers:
-                    writer.writerow([f"{key}-{code}", smi])
-
-        return self.enumerated_csv
+    except:
+        return []

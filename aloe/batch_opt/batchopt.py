@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from torch.jit import Attribute
 
+
 try:
     import torchani
 except:
@@ -21,7 +22,7 @@ except:
 
 from tqdm.auto import tqdm
 
-from aloe.model_validation import hartree2ev
+from ..model_validation import hartree2ev
 
 torch.backends.cuda.matmul.allow_tf32 = False
 torch.backends.cudnn.allow_tf32 = False
@@ -259,7 +260,8 @@ def n_steps(
     Argument:
         state: an dictionary containing all information about this optimization step
         n: optimization step
-        patience: optimization stops for a conformer if the force does not decrease for a continuous patience steps"""
+        patience: optimization stops for a conformer if the force does not decrease for a continuous patience steps
+    """
     # t0 = perf_counter()
     numbers = state["numbers"]
     charges = state["charges"]
@@ -455,12 +457,13 @@ def mols2lists(mols, model):
 
 
 class optimizing(object):
-    def __init__(self, in_f, out_f, name, device, config):
+    def __init__(self, in_f, out_f, name, device, config, ignore_rdkit_errors):
         self.in_f = in_f
         self.out_f = out_f
         self.name = name
         self.device = device
         self.config = config
+        self.ignore_rdkit_errors = ignore_rdkit_errors
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
         if name == "AIMNET":
@@ -499,8 +502,20 @@ class optimizing(object):
             % self.config["opt_steps"],
             flush=True,
         )
-        mols = list(Chem.SDMolSupplier(self.in_f, removeHs=False))
+        mols_raw = list(
+            Chem.SDMolSupplier(self.in_f, removeHs=False)
+        )  # may contain None
+        if not self.ignore_rdkit_errors:
+            mols = [mol for mol in mols_raw if mol is not None]
+            if len(mols) < len(mols_raw):
+                print(
+                    f"Warning: {len(mols_raw) - len(mols)} molecules were skipped due to RDKit read errors",
+                    flush=True,
+                )
+        else:
+            mols = mols_raw
         print(f"Total 3D conformers: {len(mols)}", flush=True)
+
         coord, numbers, charges = mols2lists(mols, self.name)
         coord_padded = padding_coords(coord, self.coord_pad)
         numbers_padded = padding_species(numbers, self.species_pad)

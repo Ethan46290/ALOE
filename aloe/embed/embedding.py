@@ -3,7 +3,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolDescriptors
 
 
-def embed_conformer(smi: str, max_conformers, np, threshold) -> Chem.Mol:
+def embed_conformer(smi: str, max_conformers, cpu_workers, threshold) -> Chem.Mol:
     """Embed conformers for a smi"""
     mol = Chem.AddHs(Chem.MolFromSmiles(smi))
     if max_conformers is None:
@@ -21,7 +21,7 @@ def embed_conformer(smi: str, max_conformers, np, threshold) -> Chem.Mol:
             mol,
             numConfs=n_conformers,
             randomSeed=42,
-            numThreads=np,
+            numThreads=cpu_workers,
             pruneRmsThresh=threshold,
             maxAttempts=10,  # https://github.com/rdkit/rdkit/discussions/6804
         )

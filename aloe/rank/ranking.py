@@ -1,11 +1,14 @@
-from typing import List
-
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List
+import os 
 import pandas as pd
 from rdkit import Chem
+from rdkit.Chem import PropertyMol
 from tqdm.auto import tqdm
+from pathos.multiprocessing import ProcessingPool  # Better for RDKit
 
-from aloe.model_validation import ev2kcalpermol, hartree2ev
-from aloe.rank.rank_utils import check_connectivity, filter_unique
+from ..model_validation import ev2kcalpermol, hartree2ev
+from ..rank.rank_utils import check_connectivity, filter_unique
 
 
 class ranking(object):
@@ -22,13 +25,8 @@ class ranking(object):
         None
     """
 
-    def __init__(
-        self, input_path, out_path, threshold, k=None, window=None, encoded=False
-    ):
-        r"""
-        Args:
-            encoded: Whether the molecule names are encoded. An encoded name would look like: 0_1_2. We want 0 instead.
-        """
+    def __init__(self, input_path, out_path, threshold, k=1, window=None):
+        r""" """
         self.input_path = input_path
         self.out_path = out_path
         self.threshold = threshold
@@ -53,16 +51,18 @@ class ranking(object):
         }
         self.k = k
         self.window = window
-        self.encoded = encoded
 
         if window is not None:
             assert window >= 0
             self.window_eV = window / ev2kcalpermol  # convert energy window into eV
-
-    def get_name(self, name):
-        if self.encoded:
-            return name.strip().split("_")[0].strip()
-        return name
+    
+    def run_wrapper(self, cpu_workers: int = 1) -> str:
+        """
+        Unified entry: if cpu_workers > 1 and run_parallel exists, use it; else run().
+        """
+        if cpu_workers and cpu_workers > 1 and hasattr(self, "run_parallel"):
+            return self.run_parallel(n_workers=cpu_workers)
+        return self.run()
 
     @staticmethod
     def add_relative_e(list0):
@@ -100,16 +100,12 @@ class ranking(object):
         )
         out_mols = filter_unique(list(group["mol"]), threshold=self.threshold, k=k)
 
-        if len(out_mols) == 0:
-            name = names[0].split("_")[0].strip()
-            print(f"No structure converged for {name}.", flush=True)
-        else:
-            # Adding relative energies
-            ref_energy = float(out_mols[0].GetProp("E_tot"))
-            for mol in out_mols:
-                my_energy = float(mol.GetProp("E_tot"))
-                rel_energy = my_energy - ref_energy
-                mol.SetProp("E_rel(eV)", str(rel_energy))
+        # Adding relative energies
+        ref_energy = float(out_mols[0].GetProp("E_tot"))
+        for mol in out_mols:
+            my_energy = float(mol.GetProp("E_tot"))
+            rel_energy = my_energy - ref_energy
+            mol.SetProp("E_rel(eV)", str(rel_energy))
         return out_mols
 
     def top_window_df(self, df_group: pd.DataFrame, window: float) -> pd.DataFrame:
@@ -143,7 +139,7 @@ class ranking(object):
         out_mols = []
 
         if len(out_mols_raw) == 0:
-            name = self.get_name(group.iloc[0]["mol"].GetProp("_Name"))
+            name = group.iloc[0]["mol"].GetProp("_Name")
             print(f"No structure converged for {name}.", flush=True)
         else:
             ref_energy = group["energy"].min()
@@ -153,6 +149,91 @@ class ranking(object):
                 mol.SetProp("E_rel(eV)", str(rel_energy))
                 out_mols.append(mol)
         return out_mols
+    def load_and_validate_molecules(self) -> tuple[list[Chem.Mol], list[str], list[float]]:
+        """Load molecules from SDF and validate convergence/connectivity"""
+        mols, names, energies = [], [], []
+        supplier = Chem.SDMolSupplier(self.input_path, removeHs=False)
+        
+        for mol in supplier:
+            try:
+                if (mol is not None and 
+                    mol.GetProp("Converged").lower() == "true" and 
+                    check_connectivity(mol)):
+                    # Convert to PropertyMol HERE
+                    prop_mol = PropertyMol.PropertyMol(mol)
+                    mols.append(prop_mol)
+                    names.append(prop_mol.GetProp("_Name"))
+                    energies.append(float(prop_mol.GetProp("E_tot")))
+            except Exception as e:
+                print(f"Skipping invalid molecule: {str(e)}")
+                continue
+                
+        return mols, names, energies
+
+    def _write_results(self, molecules: list[Chem.Mol]) -> None:
+        """Write molecules to output SDF with proper energy units"""
+        with Chem.SDWriter(self.out_path) as writer:
+            for mol in molecules:
+                # Convert energy units
+                mol.SetProp("E_tot", str(float(mol.GetProp("E_tot")) / hartree2ev))
+                if mol.HasProp("E_rel(eV)"):
+                    mol.SetProp(
+                        "E_rel(kcal/mol)",
+                        str(float(mol.GetProp("E_rel(eV)")) * ev2kcalpermol)
+                    )
+                    mol.ClearProp("E_rel(eV)")
+                writer.write(mol)
+
+    def process_molecule_group(self, df_group: pd.DataFrame) -> list[Chem.Mol]:
+        """Process a group of conformers for one molecule"""
+        df_group = df_group.sort_values(by=["energy"], ascending=True)
+        
+        if self.window:
+            df_group = self.top_window_df(df_group, self.window_eV)
+        
+        if self.k:
+            return self.top_k(df_group, self.k)
+        elif self.window:
+            return self.top_window(df_group, self.window_eV)
+        else:
+            raise ValueError("Either k or window must be specified")
+
+    def run_parallel(self, n_workers: int = 4) -> str:
+        """Parallel version of the ranking process"""
+        print("Parallel ranking started...", flush=True)
+        
+        # Load and validate all molecules first
+        mols, names, energies = self.load_and_validate_molecules()
+        df = pd.DataFrame({"name": names, "energy": energies, "mol": mols})
+        print(f"[PARALLEL] Running with {n_workers} workers on PID {os.getpid()}", flush=True)
+
+        # Ensure all molecules in groups are PropertyMol instances
+        groups = []
+        for name, group in df.groupby("name"):
+            group["mol"] = group["mol"].apply(PropertyMol.PropertyMol)  # Re-wrap to be safe
+            groups.append((name, group))
+        
+        # Process each group in parallel
+        with ProcessingPool(n_workers) as pool:
+            results = list(tqdm(
+                pool.imap(self._process_group_wrapper, groups),
+                total=len(groups),
+                desc="Ranking conformers"
+            ))
+        
+        # Flatten results and write output
+        final_results = [mol for sublist in results for mol in sublist]
+        print(f"[PARALLEL] Finished processing all {len(results)} groups", flush=True)
+
+        self._write_results(final_results)
+        return self.out_path
+
+    def _process_group_wrapper(self, group_tuple):
+        """Wrapper function for parallel processing"""
+        name, df_group = group_tuple
+        print(f"[PARALLEL] PID {os.getpid()} is processing group '{name}' with {len(df_group)} conformers", flush=True)
+        return self.process_molecule_group(df_group)
+
 
     def run(self) -> List[Chem.Mol]:
         """
@@ -171,7 +252,7 @@ class ranking(object):
                     and check_connectivity(mol)
                 ):  # Verify convergence and correct connectivity
                     mols.append(mol)
-                    names.append(self.get_name(mol.GetProp("_Name")))
+                    names.append(mol.GetProp("_Name"))
                     energies.append(float(mol.GetProp("E_tot")))
             except:
                 pass
@@ -211,7 +292,5 @@ class ranking(object):
                     str(float(mol.GetProp("E_rel(eV)")) * ev2kcalpermol),
                 )
                 mol.ClearProp("E_rel(eV)")
-                # Remove _ in the molecule title if it is encoded
-                mol.SetProp("_Name", self.get_name(mol.GetProp("_Name")))
                 f.write(mol)
         return self.out_path
