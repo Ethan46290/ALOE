@@ -10,7 +10,7 @@ description = "Asynchronous Lightweight Optimization Engine"
 authors = [
     { name = "Ethan Tran", email = "ethantran0815@gmail.com" },
     { name = "Yiwen Wang", email = "yiwenwang9702@gmail.com" },
-    { name = "Ron Sarma", email = "rsarma@andrew.cmu.edu" }
+    { name = "Ron Sarma", email = "rsarma@andrew.cmu.edu" },
 ]
 license = "MIT"
 
@@ -21,7 +21,8 @@ dependencies = [
     "psutil",
     "numpy>=1.26.0",
     "pandas>=2.2.3",
-    "rdkit>=2024.3.1"
+    "rdkit>=2024.3.1",
+    "pathos>=0.3.0",
 ]
 
 [tool.setuptools]
